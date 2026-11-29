@@ -20,9 +20,13 @@ import (
 
 	"github.com/bjarke-xyz/div/internal/cache"
 	"github.com/bjarke-xyz/div/internal/fooddays"
+	"github.com/bjarke-xyz/div/internal/fuelprices"
+	"github.com/bjarke-xyz/div/internal/fuelprices/fuel"
+	"github.com/bjarke-xyz/div/internal/httpx"
 	"github.com/bjarke-xyz/div/internal/jobmetrics"
 	"github.com/bjarke-xyz/div/internal/logging"
 	"github.com/bjarke-xyz/div/internal/server"
+	"github.com/bjarke-xyz/div/internal/stonks"
 	"github.com/bjarke-xyz/div/internal/va"
 	_ "modernc.org/sqlite"
 )
@@ -46,29 +50,36 @@ func main() {
 
 func run() error {
 	var (
-		dbPath    = env("DB_PATH", "./div.db")
-		port      = env("PORT", "3000")
-		owmAPIKey = os.Getenv("OWM_API_KEY")
-		jobKey    = os.Getenv("JOB_KEY")
+		dbPath           = env("DB_PATH", "./div.db")
+		port             = env("PORT", "3000")
+		owmAPIKey        = os.Getenv("OWM_API_KEY")
+		jobKey           = os.Getenv("JOB_KEY")
+		stonksJobKey     = os.Getenv("STONKS_JOB_KEY")
+		fuelpricesJobKey = os.Getenv("FUELPRICES_JOB_KEY")
 	)
 	if owmAPIKey == "" {
 		slog.Warn("OWM_API_KEY is not set; the owm source and /api/va/sun will be empty")
 	}
-	if jobKey == "" {
-		slog.Warn("JOB_KEY is not set; /api/va/cache-refresh will reject every request")
+	// Each site keeps its own key, so the cron-job.org jobs did not have to
+	// change when the sites moved in here.
+	for name, key := range map[string]string{"JOB_KEY": jobKey, "STONKS_JOB_KEY": stonksJobKey, "FUELPRICES_JOB_KEY": fuelpricesJobKey} {
+		if key == "" {
+			slog.Warn(name + " is not set; its job endpoint will reject every request")
+		}
 	}
 
 	// WAL so a slow scrape being written does not block readers, and
-	// busy_timeout to absorb the contention that remains. Nothing here binds
-	// time.Time, so _time_format is not needed.
-	db, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	// busy_timeout to absorb the contention that remains. _time_format=sqlite
+	// because stonks binds time.Time: without it the driver writes
+	// time.Time.String(), which parses back nowhere.
+	db, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_time_format=sqlite")
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
-	// The schema is idempotent and the data is disposable, so it is replayed on
-	// every boot instead of being migrated.
+	// The schema is idempotent, so it is replayed on every boot instead of
+	// being migrated.
 	if _, err := db.Exec(schema); err != nil {
 		return err
 	}
@@ -83,15 +94,21 @@ func run() error {
 		slog.Error("cache sweep failed", "error", err)
 	}
 
+	// One binary, three sites, told apart by host. Caddy sends all three
+	// domains here; anything unrecognised is div.
+	store := fuel.NewStore(db)
+	handler := httpx.ByHost(map[string]http.Handler{
+		"stonks":     stonks.New(db, c, stonksJobKey).Handler(),
+		"fuelprices": fuelprices.New(store, fuel.NewFetcher(store), fuelpricesJobKey).Handler(),
+	}, server.New(va.NewService(c, owmAPIKey), fooddays.NewService(c), jobKey, dist).Handler())
+
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           server.New(va.NewService(c, owmAPIKey), fooddays.NewService(c), jobKey, dist).Handler(),
+		Handler:           httpx.Log(handler),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
-	// cron-job.org calls /api/va/cache-refresh hourly.
-	jobmetrics.Register("cache-refresh", time.Hour)
 	go serveMetrics()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

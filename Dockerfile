@@ -31,8 +31,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=backend /app/div /app/div
 COPY --from=backend --chown=65532:65532 /data /data
 
-# The SQLite cache lives here. It is disposable — the volume only saves a cold
-# start after a redeploy, and nothing in it is worth backing up.
+# The SQLite database lives here; it holds real data and is backed up.
 VOLUME /data
 ENV DB_PATH=/data/div.db
 EXPOSE 3000

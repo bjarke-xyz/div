@@ -173,3 +173,25 @@ func TestDeleteExpired(t *testing.T) {
 		t.Errorf("fresh entry was swept: %q", got)
 	}
 }
+
+func TestDeleteByPrefix(t *testing.T) {
+	c := newTestCache(t)
+	ctx := context.Background()
+	for _, k := range []string{"stonks:quote:A:1", "stonks:quote:A:2", "stonks:quote:AB:1", "stonks_quote:A:1"} {
+		if err := c.Set(ctx, k, "v", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.DeleteByPrefix(ctx, "stonks:quote:A:"); err != nil {
+		t.Fatal(err)
+	}
+	// A fresh Cache over the same db has an empty memory tier, so it reads the table.
+	fresh := New(c.db)
+	for k, want := range map[string]string{"stonks:quote:A:1": "", "stonks:quote:A:2": "", "stonks:quote:AB:1": "v", "stonks_quote:A:1": "v"} {
+		for name, cc := range map[string]*Cache{"memory": c, "db": fresh} {
+			if got, _ := cc.Get(ctx, k); got != want {
+				t.Errorf("%s %s = %q, want %q", name, k, got, want)
+			}
+		}
+	}
+}

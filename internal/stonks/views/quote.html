@@ -1,0 +1,19 @@
+{{ define "content" }}
+	<div class="card">
+		<h2 class="card-title">
+			<span class="symbol">{{ .Data.Quote.Symbol.Symbol }}</span>
+			<span class="symbol-name">{{ .Data.Quote.Symbol.Name }}</span>
+		</h2>
+		<div class="card-row">
+			<div>
+				<span class="price">{{ .Data.Quote.Price.Price.String }}</span>
+				<span class="currency">{{ .Data.Quote.Price.Currency }}</span>
+			</div>
+			<time class="muted" title="{{ rfc3339 .Data.Quote.Price.Timestamp }}">
+				{{ stamp .Data.Quote.Price.Timestamp }}
+			</time>
+		</div>
+	</div>
+
+	{{ with .Data.ChartSvg }}<div class="chart">{{ . }}</div>{{ end }}
+{{ end }}

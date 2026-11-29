@@ -1,30 +1,50 @@
 # div
 
-A handful of small pages — dates, timetracker, va (weather), food-days,
-hash-data, map — served by one Go binary with the built frontend embedded in it.
+Three sites in one Go binary, told apart by the request's host:
+
+- **div.bjarke.xyz** (and any unknown host) — a handful of small pages: dates,
+  timetracker, va (weather), food-days, hash-data, map. React, built by vite and
+  embedded.
+- **stonks.bjarke.xyz** — stock and fund prices scraped from Yahoo and Börse
+  Frankfurt, read mostly by spreadsheets (`=IMPORTHTML`, `?format=xml`).
+- **fuelprices.bjarke.xyz** — OK.dk fuel prices, in Danish at `/` and English
+  under `/en/`, with an API for an iOS shortcut.
+
+Routing is on the host's first label (`httpx.ByHost`), so locally
+`stonks.localhost:3000` and `fuelprices.localhost:3000` reach the other two.
 
 ## Layout
 
-    main.go              wiring: config, SQLite, embedded dist, HTTP server
-    schema.sql           the cache table, replayed on every boot
-    internal/cache       TTL key/value store over SQLite
-    internal/va          weather: city URLs, per-site parsers, fetch-through-cache
-    internal/fooddays    Wikipedia food-day scraper
-    internal/server      routes, handlers, SPA static handler
-    frontend/            React pages, built by vite into dist/
+    main.go              wiring: config, SQLite, sites, HTTP server
+    schema.sql           every table, replayed on every boot
+    internal/httpx       host routing, job-key guard, request log, recovery
+    internal/cache       TTL key/value store over SQLite, shared by all sites
+    internal/server      div: routes, handlers, SPA static handler
+    internal/va          div: weather sources and parsers
+    internal/fooddays    div: Wikipedia food-day scraper
+    internal/stonks      stonks: scrapers, quotes, pages
+    internal/fuelprices  fuelprices: pages and API; fuel/ is the domain
+    frontend/            div's React pages, built by vite into dist/
 
-## The database is a cache
+## The database
 
-SQLite holds nothing but scraped payloads with expiries. Every row can be
-re-fetched from the site it came from, so the file is disposable: deleting it
-costs one round of re-scraping and nothing else. It is deliberately **not**
-backed up, and must not be added to `sqlite-backer-upper`.
+One SQLite file. Each site's tables carry its name as a prefix (`stonks_*`,
+`fuelprices`); `cache` is shared, with keys prefixed per site.
+
+The `cache` table is disposable — every row can be re-fetched — but the rest is
+not: OK.dk publishes no price history, so `fuelprices` is the only record of
+it. The file is backed up nightly by `sqlite-backer-upper`, whose `post_sql`
+empties `cache` in the snapshot so backups carry only the real data.
 
 | Key | TTL | Contents |
 |---|---|---|
 | `HTML:<url>` / `JSON:<url>` | 1h | raw payload from TV2, DMI, met.no, OWM |
 | `SVG:<id>` | 30d | DMI weather symbol |
 | `food-days:wikipedia` | 7d | parsed food days |
+| `stonks:quote:<ticker>:<from>:<to>` | 30m | a rendered quote; dropped when the ticker is scraped |
+
+`schema.sql` is plain `CREATE ... IF NOT EXISTS`. The first change it cannot
+express is the time to bring in a migration tool.
 
 ## Running it
 
@@ -45,9 +65,11 @@ the Go API alongside it.
 | `PORT` | `3000` | |
 | `DB_PATH` | `./div.db` | `/data/div.db` in the container |
 | `OWM_API_KEY` | — | without it the `owm` source and `/api/va/sun` are empty |
-| `JOB_KEY` | — | required by `POST /api/va/cache-refresh`; unset rejects every request |
+| `JOB_KEY` | — | div's `POST /api/va/cache-refresh`; unset rejects every request |
+| `STONKS_JOB_KEY` | — | stonks' `POST /api/job` |
+| `FUELPRICES_JOB_KEY` | — | fuelprices' `POST /api/job` |
 
-## API
+## API (div)
 
 - `POST /api/dates/naturaldate/parse` — `{naturalDate}` → `{input, output}`, where
   `output` is an ISO timestamp or `null` if the phrase did not parse.
@@ -59,6 +81,31 @@ the Go API alongside it.
 - `GET /api/va/sun?city=` — sunrise/sunset for five days.
 - `GET /api/va/proxy/dmi/symbol/{id}/icon.svg` — cached DMI symbol.
 - `POST /api/va/cache-refresh` — warms every city × source. Needs `JOB_KEY`.
+
+## API (stonks)
+
+- `GET /quote/{symbol}[?duration=24h&currency=DKK&format=table|xml&chart=false]`
+  — latest price, change since the previous close, and history. The XML's
+  element names are the Go type names in `internal/stonks/quote.go`, and
+  spreadsheets depend on them.
+- `POST /api/job[?fireAndForget=true]` — scrape every symbol not scraped in the
+  last 10 minutes. Needs `STONKS_JOB_KEY`.
+
+Symbols and their sources are entered by hand, with `sqlite3`, into
+`stonks_symbols` and `stonks_symbol_sources`.
+
+## API (fuelprices)
+
+- `GET /api/prices?now=<yyyy-mm-dd>&type=<unleaded95|octane100|diesel>&lang=<da|en>`
+  — a spoken-word summary plus yesterday's, today's and tomorrow's prices.
+- `POST /api/job` — record today's prices from OK.dk. Needs `FUELPRICES_JOB_KEY`.
+  OK publishes no history, so it must run at least daily.
+
+Dates are stored as UTC midnight, and a day means a calendar day in
+Europe/Copenhagen. The iOS shortcut reads `.message` from `/api/prices`, so Siri
+can answer; both failure paths answer 200 for its sake.
+
+![iOS shortcut](docs/fuelprices-ios-shortcut.png)
 
 ## Scrapers
 

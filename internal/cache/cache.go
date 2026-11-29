@@ -1,10 +1,9 @@
 // Package cache is a TTL key/value store over a single SQLite table, with an
 // in-memory tier in front of it.
 //
-// It replaces a Cloudflare R2 bucket that held exactly the same thing: scraped
-// HTML and JSON, each with an expiry. Nothing here is authoritative — every
-// value can be re-fetched from the site it came from — so a miss is ordinary
-// and cheap, and losing the database entirely costs one round of re-scraping.
+// Every site in the binary shares it, each under its own key prefix. Nothing
+// here is authoritative — every value can be re-fetched or recomputed — so a
+// miss is ordinary and cheap, and the backups leave the table out.
 package cache
 
 import (
@@ -13,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -95,6 +95,21 @@ func (c *Cache) GetObj(ctx context.Context, key string, target any) (bool, error
 		return false, err
 	}
 	return true, nil
+}
+
+// DeleteByPrefix drops every key starting with prefix, in both tiers.
+func (c *Cache) DeleteByPrefix(ctx context.Context, prefix string) error {
+	c.inmem.Range(func(key, _ any) bool {
+		if strings.HasPrefix(key.(string), prefix) {
+			c.inmem.Delete(key)
+		}
+		return true
+	})
+	// LIKE treats _ and % as wildcards; substr matches the prefix literally.
+	if _, err := c.db.ExecContext(ctx, "DELETE FROM cache WHERE substr(k, 1, length(?1)) = ?1", prefix); err != nil {
+		return fmt.Errorf("error deleting prefix %v from cache: %w", prefix, err)
+	}
+	return nil
 }
 
 // DeleteExpired drops rows no read would return anyway. Nothing calls it on a

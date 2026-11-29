@@ -1,0 +1,34 @@
+{{define "content"}}{{$p := .}}{{with .Data}}
+<form>
+  {{range $k, $v := $p.Hidden "type" "from" "to"}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
+  <label>{{t "form.fuel"}}
+    <select name="type">
+      {{range $p.Fuels}}<option value="{{.}}"{{if eq . $p.FuelType}} selected{{end}}>{{fuel .}}</option>{{end}}
+    </select>
+  </label>
+  <label>{{t "form.from"}} <input type="date" name="from" value="{{date .From}}"></label>
+  <label>{{t "form.to"}} <input type="date" name="to" value="{{date .To}}"></label>
+  <button>{{t "form.show"}}</button>
+</form>
+{{with .Chart}}
+<svg viewBox="-50 -10 870 340" role="img" aria-label="{{date .First}} – {{date .Last}}">
+  <text x="-8" y="4" text-anchor="end">{{price .Max}}</text>
+  <text x="-8" y="300" text-anchor="end">{{price .Min}}</text>
+  <text x="0" y="320">{{date .First}}</text>
+  <text x="800" y="320" text-anchor="end">{{date .Last}}</text>
+  <line x1="0" y1="300" x2="800" y2="300" stroke="currentColor" stroke-opacity=".2"/>
+  <polyline points="{{range .Points}}{{.X}},{{.Y}} {{end}}" fill="none" stroke="#e11d48" stroke-width="2"/>
+  {{range .Points}}
+  <g class="point">
+    <rect x="{{.BandX}}" y="0" width="{{.BandW}}" height="300"/>
+    <g class="tip">
+      <line x1="{{.X}}" y1="0" x2="{{.X}}" y2="300"/>
+      <circle cx="{{.X}}" cy="{{.Y}}" r="4"/>
+      <text x="{{.LabelX}}" y="14" text-anchor="{{.Anchor}}"><tspan class="price">{{price .Price}} kr</tspan> {{date .Date}}</text>
+    </g>
+  </g>{{end}}
+</svg>
+{{else}}
+<p>{{t "chart.empty"}}</p>
+{{end}}
+{{end}}{{end}}

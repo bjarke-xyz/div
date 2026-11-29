@@ -28,7 +28,7 @@ dist-ssr
 # Compiled Go binary
 /div
 
-# SQLite cache and its write-ahead log. Disposable: the app rebuilds it.
+# The local SQLite database and its write-ahead log.
 *.db
 *.db-shm
 *.db-wal
