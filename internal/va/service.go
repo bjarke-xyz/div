@@ -226,12 +226,23 @@ func (s *Service) Icon(ctx context.Context, id string) (string, error) {
 }
 
 // Refresh warms every city × site combination, so the next visitor reads from
-// SQLite instead of waiting on four sites.
-func (s *Service) Refresh(ctx context.Context) {
-	var wg sync.WaitGroup
+// SQLite instead of waiting on four sites. It returns an error naming the
+// combinations that produced no forecast; the rest are still warmed.
+func (s *Service) Refresh(ctx context.Context) error {
+	var (
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		failed []string
+	)
 	for _, city := range cities {
 		for _, site := range Sites {
-			wg.Go(func() { s.forecast(ctx, city, site) })
+			wg.Go(func() {
+				if s.forecast(ctx, city, site) == nil {
+					mu.Lock()
+					failed = append(failed, fmt.Sprintf("%s/%s", city.Name, site))
+					mu.Unlock()
+				}
+			})
 		}
 	}
 	wg.Wait()
@@ -239,4 +250,8 @@ func (s *Service) Refresh(ctx context.Context) {
 	if err := s.cache.DeleteExpired(ctx); err != nil {
 		slog.Error("cache sweep failed", "error", err)
 	}
+	if len(failed) > 0 {
+		return fmt.Errorf("no forecast for %s", strings.Join(failed, ", "))
+	}
+	return nil
 }

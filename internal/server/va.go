@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/bjarke-xyz/div/internal/jobmetrics"
 	"github.com/bjarke-xyz/div/internal/va"
 )
 
@@ -44,6 +45,10 @@ func (s *Server) handleDMIIcon(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCacheRefresh(w http.ResponseWriter, r *http.Request) {
-	s.va.Refresh(r.Context())
+	if err := jobmetrics.Run("cache-refresh", func() error { return s.va.Refresh(r.Context()) }); err != nil {
+		slog.Error("cache refresh incomplete", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"msg": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"msg": "success"})
 }

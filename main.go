@@ -20,6 +20,7 @@ import (
 
 	"github.com/bjarke-xyz/div/internal/cache"
 	"github.com/bjarke-xyz/div/internal/fooddays"
+	"github.com/bjarke-xyz/div/internal/jobmetrics"
 	"github.com/bjarke-xyz/div/internal/logging"
 	"github.com/bjarke-xyz/div/internal/server"
 	"github.com/bjarke-xyz/div/internal/va"
@@ -89,6 +90,10 @@ func run() error {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	// cron-job.org calls /api/va/cache-refresh hourly.
+	jobmetrics.Register("cache-refresh", time.Hour)
+	go serveMetrics()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -104,6 +109,13 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+// serveMetrics serves the job metrics on :9091, where Caddy proxies Alloy's scrape.
+func serveMetrics() {
+	if err := http.ListenAndServe(":9091", jobmetrics.Handler()); err != nil {
+		slog.Error("metrics server stopped", "error", err)
+	}
 }
 
 func env(key, def string) string {
