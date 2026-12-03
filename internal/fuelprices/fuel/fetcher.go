@@ -86,10 +86,13 @@ func (f *Fetcher) fetchStations(ctx context.Context) (*okStationsResponse, error
 	return &stations, nil
 }
 
-// stationPrices returns, per fuel type, the price most stations charge. OK has
-// so far priced every station identically; a disagreement is logged so we
-// notice if that changes.
+// stationPrices returns, per fuel type, the price most stations charge. OK
+// prices nearly every station identically; a handful of outliers (a motorway
+// station, say) are expected. Only a weak majority is logged, since that means
+// the chosen price may not be OK's price, e.g. if it moves to regional pricing.
 func stationPrices(resp *okStationsResponse) map[Type]float64 {
+	const minAgreement = 0.9
+
 	counts := map[Type]map[float64]int{}
 	for _, s := range resp.Tankstationer {
 		for _, p := range s.Produkter {
@@ -106,13 +109,14 @@ func stationPrices(resp *okStationsResponse) map[Type]float64 {
 
 	prices := make(map[Type]float64, len(counts))
 	for t, byPrice := range counts {
-		best, bestCount := 0.0, 0
+		best, bestCount, total := 0.0, 0, 0
 		for price, n := range byPrice {
+			total += n
 			if n > bestCount || (n == bestCount && price < best) {
 				best, bestCount = price, n
 			}
 		}
-		if len(byPrice) > 1 {
+		if float64(bestCount) < minAgreement*float64(total) {
 			slog.Warn("ok stations disagree on price", "fuelType", t, "prices", byPrice, "chosen", best)
 		}
 		prices[t] = best
