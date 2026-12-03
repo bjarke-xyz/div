@@ -97,10 +97,16 @@ func run() error {
 	// One binary, three sites, told apart by host. Caddy sends all three
 	// domains here; anything unrecognised is div.
 	store := fuel.NewStore(db)
-	handler := httpx.ByHost(map[string]http.Handler{
+	handler := http.NewServeMux()
+	handler.Handle("/", httpx.ByHost(map[string]http.Handler{
 		"stonks":     stonks.New(db, c, stonksJobKey).Handler(),
 		"fuelprices": fuelprices.New(store, fuel.NewFetcher(store), fuelpricesJobKey).Handler(),
-	}, server.New(va.NewService(c, owmAPIKey), fooddays.NewService(c), jobKey, dist).Handler())
+	}, server.New(va.NewService(c, owmAPIKey), fooddays.NewService(c), jobKey, dist).Handler()))
+	// For the uptime monitor, on every host. Deliberately touches nothing: it
+	// answers whether the process serves requests, not whether upstreams work.
+	handler.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	})
 
 	srv := &http.Server{
 		Addr:              ":" + port,
