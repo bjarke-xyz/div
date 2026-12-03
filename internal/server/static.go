@@ -35,8 +35,11 @@ func spaHandler(dist fs.FS) http.Handler {
 
 		// A missing asset must 404 rather than fall back: serving index.html
 		// here would hand the browser HTML where it expects JavaScript, and the
-		// parse error it produces hides the real problem.
-		if isAsset {
+		// parse error it produces hides the real problem. The same goes for
+		// anything else that names a file (/index.php, /.env, /.git/config):
+		// client routes never contain a dot, so only scanners ask for these,
+		// and a 200 would tell them the file exists.
+		if isAsset || path.Ext(name) != "" || strings.Contains(r.URL.Path, "/.") {
 			http.NotFound(w, r)
 			return
 		}

@@ -82,6 +82,15 @@ func TestMissingAssetIs404(t *testing.T) {
 	}
 }
 
+func TestMissingFileIs404(t *testing.T) {
+	// Scanners probe for files; answering with a shell tells them they exist.
+	for _, p := range []string{"/index.php", "/.env", "/.git/config", "/va/wp-login.php", "/deploy/.git-credentials"} {
+		if rec := get(t, p); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", p, rec.Code)
+		}
+	}
+}
+
 func TestAssetsAreImmutableAndShellsAreNot(t *testing.T) {
 	// Asset filenames are fingerprinted, so they can be cached forever. A shell
 	// is not, and points at the hashed bundles — caching it would pin the
