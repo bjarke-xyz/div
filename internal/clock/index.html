@@ -14,7 +14,9 @@
     padding: 4vh 6vw; background: var(--bg); color: var(--fg);
     font: 18px/1.4 system-ui, -apple-system, sans-serif;
   }
-  header { color: var(--muted); }
+  /* In front of the clock: its glyphs overflow its line box upwards, over
+     the header, and would otherwise take the clicks meant for the select. */
+  header { color: var(--muted); position: relative; z-index: 1; }
   /* Reads as part of the sentence; field-sizing fits it to the chosen city
      where supported, instead of the longest name in the list. */
   #zone {
