@@ -19,6 +19,7 @@
   header { color: var(--muted); position: relative; z-index: 1; }
   /* Reads as part of the sentence; field-sizing fits it to the chosen city
      where supported, instead of the longest name in the list. */
+  #accuracy { font-size: 0.8em; }
   #zone {
     font: inherit; color: var(--fg); background: none; border: 0; border-bottom: 1px solid var(--muted);
     padding: 0 2px; appearance: none; cursor: pointer; field-sizing: content; max-width: 100%;
@@ -37,6 +38,7 @@
 </head>
 <body>
 <header>
+  <div id="accuracy"></div>
   Time in <select id="zone" aria-label="Timezone"></select> now:
 </header>
 <h1 id="clock"></h1>
@@ -104,10 +106,42 @@ function fit() {
 }
 window.addEventListener("resize", fit);
 
+// How far the server's clock is ahead of the browser's, in ms. The clock shows
+// the corrected time, so it is right even when the computer's clock is not.
+let offset = 0;
+const corrected = () => new Date(Date.now() + offset);
+
+// Measures offset the way NTP does: the server read its clock somewhere during
+// the round trip, so assuming the middle is wrong by at most half the round
+// trip. Of several samples, the fastest has the tightest bound. The first is
+// dropped, as it pays for the connection.
+async function sync() {
+  let best;
+  try {
+    for (let i = 0; i < 6; i++) {
+      const start = performance.now(), sent = Date.now();
+      const server = Number(await (await fetch("/api/now", { cache: "no-store" })).text());
+      const rtt = performance.now() - start;
+      if (i > 0 && !(best?.rtt <= rtt)) best = { rtt, offset: server - (sent + rtt / 2) };
+    }
+  } catch {
+    return; // Offline: keep the last offset, and say nothing new.
+  }
+  offset = best.offset;
+  const off = Math.abs(offset) / 1000;
+  const err = `±${(best.rtt / 2000).toFixed(3)} s`;
+  $("accuracy").textContent = off < 0.1
+    ? `Your clock is exact (${offset > 0 ? "−" : "+"}${off.toFixed(3)} s ${err}).`
+    : `Your clock is ${off < 10 ? off.toFixed(2) : Math.round(off)} s ${offset > 0 ? "behind" : "ahead"} (${err}). The time shown is corrected.`;
+  tick();
+}
+// A computer waking from sleep, or a long-hidden tab, may have drifted.
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && sync());
+
 let timer;
 function tick() {
   clearTimeout(timer);
-  const now = new Date();
+  const now = corrected();
   const t = timeFmt.format(now);
   $("clock").textContent = t;
   document.title = t + " " + city(zone);
@@ -119,7 +153,7 @@ function tick() {
     $("date").textContent = d;
     $("sun").textContent = sunLine(now);
   }
-  timer = setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+  timer = setTimeout(tick, 1000 - (corrected().getTime() % 1000) + 5);
 }
 
 const city = (z) => z.split("/").pop().replaceAll("_", " ");
@@ -158,6 +192,7 @@ function sun(y, m, d, lat, lon) {
 
 setZone(zoneFromPath());
 fit();
+sync();
 </script>
 </body>
 </html>

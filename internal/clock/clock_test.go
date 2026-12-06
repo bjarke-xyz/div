@@ -4,8 +4,10 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseISO6709(t *testing.T) {
@@ -50,5 +52,21 @@ func TestHandler(t *testing.T) {
 		if want == http.StatusOK && !strings.Contains(w.Body.String(), `"Europe/Copenhagen":[55.6`) {
 			t.Errorf("GET %s: page does not carry the zone coordinates", path)
 		}
+	}
+}
+
+func TestNow(t *testing.T) {
+	w := httptest.NewRecorder()
+	Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/now", nil))
+
+	ms, err := strconv.ParseInt(w.Body.String(), 10, 64)
+	if w.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET /api/now = %d %q", w.Code, w.Body.String())
+	}
+	if d := time.Since(time.UnixMilli(ms)); d < 0 || d > time.Second {
+		t.Errorf("GET /api/now is %v off", d)
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Error("GET /api/now may be cached")
 	}
 }

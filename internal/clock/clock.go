@@ -6,11 +6,13 @@ package clock
 import (
 	"bytes"
 	_ "embed"
+	"fmt"
 	"html/template"
 	"net/http"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed index.html
@@ -25,19 +27,23 @@ var zoneTab string
 
 // Handler serves the page on every path: /Europe/London is the clock for
 // that zone, read by the page's script. The page never changes, so it is
-// rendered once.
+// rendered once. /api/now is the server's clock, which the page measures its
+// own against.
 func Handler() http.Handler {
 	var buf bytes.Buffer
 	template.Must(template.New("").Parse(page)).Execute(&buf, parseZoneTab(zoneTab))
 	body := buf.Bytes()
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/now", func(w http.ResponseWriter, r *http.Request) {
+		// A cached answer would be a stale time.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, time.Now().UnixMilli())
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		// Zone names never contain a dot, so a dotted path is a file
 		// (/favicon.ico, /.env) that does not exist.
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
 		if path.Ext(r.URL.Path) != "" || strings.Contains(r.URL.Path, "/.") {
 			http.NotFound(w, r)
 			return
@@ -45,6 +51,7 @@ func Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(body)
 	})
+	return mux
 }
 
 // parseZoneTab maps each zone to its [latitude, longitude] in degrees.
