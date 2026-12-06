@@ -17,16 +17,17 @@
   header { color: var(--muted); }
   #zone {
     font: inherit; color: var(--fg); background: none; border: 0; border-bottom: 1px solid var(--muted);
-    padding: 0 2px; width: 16em;
+    padding: 0 2px; width: 16em; max-width: 55vw;
   }
   #zone:focus { outline: none; border-color: var(--fg); }
+  /* fit() sets the font size; fit-content lets it measure the text. */
   #clock {
-    margin: 0; text-align: center; white-space: nowrap; line-height: 1;
-    font-size: min(24vw, 60vh); font-weight: 800; font-variant-numeric: tabular-nums;
+    margin: 0 auto; width: fit-content; white-space: nowrap; line-height: 1;
+    font-size: 20vw; font-weight: 800; font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
   }
   footer { text-align: right; }
-  #date { font-size: 2em; }
+  #date { font-size: min(2em, 6vw); }
   #sun { color: var(--muted); }
 </style>
 </head>
@@ -77,6 +78,16 @@ $("zone").addEventListener("change", (e) => {
 });
 $("zone").addEventListener("focus", (e) => e.target.select());
 window.addEventListener("popstate", () => setZone(zoneFromPath()));
+
+// Sizes the clock to the page's width, or 60% of its height if that is smaller.
+// The digits are tabular, so every time is as wide as the first one measured.
+function fit() {
+  const c = $("clock");
+  c.style.fontSize = "100px";
+  const size = Math.min(100 * $("date").clientWidth / c.offsetWidth, 0.6 * innerHeight);
+  c.style.fontSize = Math.floor(size) + "px";
+}
+window.addEventListener("resize", fit);
 
 let timer;
 function tick() {
@@ -131,6 +142,7 @@ function sun(y, m, d, lat, lon) {
 }
 
 setZone(zoneFromPath());
+fit();
 </script>
 </body>
 </html>
