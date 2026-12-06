@@ -19,6 +19,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/bjarke-xyz/div/internal/cache"
+	"github.com/bjarke-xyz/div/internal/clock"
 	"github.com/bjarke-xyz/div/internal/fooddays"
 	"github.com/bjarke-xyz/div/internal/fuelprices"
 	"github.com/bjarke-xyz/div/internal/fuelprices/fuel"
@@ -94,13 +95,14 @@ func run() error {
 		slog.Error("cache sweep failed", "error", err)
 	}
 
-	// One binary, three sites, told apart by host. Caddy sends all three
+	// One binary, four sites, told apart by host. Caddy sends all four
 	// domains here; anything unrecognised is div.
 	store := fuel.NewStore(db)
 	handler := http.NewServeMux()
 	handler.Handle("/", httpx.ByHost(map[string]http.Handler{
 		"stonks":     stonks.New(db, c, stonksJobKey).Handler(),
 		"fuelprices": fuelprices.New(store, fuel.NewFetcher(store), fuelpricesJobKey).Handler(),
+		"time":       clock.Handler(),
 	}, server.New(va.NewService(c, owmAPIKey), fooddays.NewService(c), jobKey, dist).Handler()))
 	// For the uptime monitor, on every host. Deliberately touches nothing: it
 	// answers whether the process serves requests, not whether upstreams work.

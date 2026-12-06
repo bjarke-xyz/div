@@ -1,6 +1,6 @@
 # div
 
-Three sites in one Go binary, told apart by the request's host:
+Four sites in one Go binary, told apart by the request's host:
 
 - **div.bjarke.xyz** (and any unknown host) — a handful of small pages: dates,
   timetracker, va (weather), food-days, hash-data, map. React, built by vite and
@@ -9,9 +9,12 @@ Three sites in one Go binary, told apart by the request's host:
   Frankfurt, read mostly by spreadsheets (`=IMPORTHTML`, `?format=xml`).
 - **fuelprices.bjarke.xyz** — OK.dk fuel prices, in Danish at `/` and English
   under `/en/`, with an API for an iOS shortcut.
+- **time.bjarke.xyz** — a big clock with today's sunrise and sunset. The zone
+  is the path (`/Europe/London`); `/` is the browser's own zone.
 
 Routing is on the host's first label (`httpx.ByHost`), so locally
-`stonks.localhost:3000` and `fuelprices.localhost:3000` reach the other two.
+`stonks.localhost:3000`, `fuelprices.localhost:3000` and `time.localhost:3000`
+reach the others.
 
 ## Layout
 
@@ -24,6 +27,7 @@ Routing is on the host's first label (`httpx.ByHost`), so locally
     internal/fooddays    div: Wikipedia food-day scraper
     internal/stonks      stonks: scrapers, quotes, pages
     internal/fuelprices  fuelprices: pages and API; fuel/ is the domain
+    internal/clock       time: one page; sun times from zone.tab's coordinates
     frontend/            div's React pages, built by vite into dist/
 
 ## The database
