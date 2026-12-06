@@ -15,11 +15,13 @@
     font: 18px/1.4 system-ui, -apple-system, sans-serif;
   }
   header { color: var(--muted); }
+  /* Reads as part of the sentence; field-sizing fits it to the chosen city
+     where supported, instead of the longest name in the list. */
   #zone {
     font: inherit; color: var(--fg); background: none; border: 0; border-bottom: 1px solid var(--muted);
-    padding: 0 2px; width: 16em; max-width: 55vw;
+    padding: 0 2px; appearance: none; cursor: pointer; field-sizing: content; max-width: 100%;
   }
-  #zone:focus { outline: none; border-color: var(--fg); }
+  #zone:focus-visible { outline: none; border-color: var(--fg); }
   /* fit() sets the font size; fit-content lets it measure the text. */
   #clock {
     margin: 0 auto; width: fit-content; white-space: nowrap; line-height: 1;
@@ -33,8 +35,7 @@
 </head>
 <body>
 <header>
-  Time in <input id="zone" list="zones" spellcheck="false" autocomplete="off" aria-label="Timezone"> now:
-  <datalist id="zones"></datalist>
+  Time in <select id="zone" aria-label="Timezone"></select> now:
 </header>
 <h1 id="clock"></h1>
 <footer>
@@ -45,16 +46,31 @@
 // [latitude, longitude] of the city each zone is named after, from tzdata's zone.tab.
 const ZONES = {{.}};
 const LOCAL = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const ALL = Intl.supportedValuesOf("timeZone");
+// UTC and the browser's own zone may be missing from the list, as an alias.
+const ALL = [...new Set(["UTC", LOCAL, ...Intl.supportedValuesOf("timeZone")])].sort();
 
 const $ = (id) => document.getElementById(id);
-$("zones").append(...ALL.map((z) => new Option(z.replaceAll("_", " "), z)));
+
+// Grouped by region, Europe › Copenhagen, so the closed select shows the city.
+const groups = {};
+for (const z of ALL) {
+  const [region, ...rest] = z.split("/");
+  const label = (rest.join(" / ") || region).replaceAll("_", " ");
+  (groups[rest.length ? region : ""] ??= []).push(new Option(label, z));
+}
+for (const [region, options] of Object.entries(groups)) {
+  if (!region) { $("zone").prepend(...options); continue; }
+  const g = document.createElement("optgroup");
+  g.label = region;
+  g.append(...options);
+  $("zone").append(g);
+}
 
 // The zone is the path, /Europe/London, so a clock can be linked; / is wherever
 // the browser is.
 function zoneFromPath() {
   const z = decodeURIComponent(location.pathname.slice(1));
-  return ALL.includes(z) || z === "UTC" ? z : LOCAL;
+  return ALL.includes(z) ? z : LOCAL;
 }
 
 let zone, timeFmt, dateFmt, hmFmt, dayKey;
@@ -70,13 +86,10 @@ function setZone(z) {
 }
 
 $("zone").addEventListener("change", (e) => {
-  const z = e.target.value.trim().replaceAll(" ", "_");
-  if (!ALL.includes(z) && z !== "UTC") { e.target.value = zone; return; }
+  const z = e.target.value;
   history.pushState(null, "", z === LOCAL ? "/" : "/" + z);
   setZone(z);
-  e.target.blur();
 });
-$("zone").addEventListener("focus", (e) => e.target.select());
 window.addEventListener("popstate", () => setZone(zoneFromPath()));
 
 // Sizes the clock to the page's width, or 60% of its height if that is smaller.
